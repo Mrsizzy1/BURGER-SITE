@@ -1,0 +1,274 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  STAFF
+}
+
+enum OrderType {
+  DELIVERY
+  PICKUP
+}
+
+enum PaymentMethod {
+  CASH_ON_DELIVERY
+  CASH_ON_PICKUP
+}
+
+enum PaymentStatus {
+  UNPAID
+  PAID
+  REFUNDED
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PREPARING
+  READY
+  OUT_FOR_DELIVERY
+  COMPLETED
+  CANCELLED
+}
+
+enum NotificationChannel {
+  DASHBOARD
+  WHATSAPP
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+model User {
+  id                   String     @id @default(cuid())
+  email                String     @unique
+  name                 String
+  passwordHash         String
+  role                 Role       @default(STAFF)
+  failedLoginAttempts  Int        @default(0)
+  lockedUntil          DateTime?
+  createdAt            DateTime   @default(now())
+  updatedAt            DateTime   @updatedAt
+  auditLogs            AuditLog[]
+
+  @@index([role])
+}
+
+model Category {
+  id        String    @id @default(cuid())
+  name      String    @unique
+  slug      String    @unique
+  sortOrder Int       @default(0)
+  active    Boolean   @default(true)
+  products  Product[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+model Product {
+  id                   String          @id @default(cuid())
+  name                 String
+  slug                 String          @unique
+  description          String          @default("")
+  imageUrl             String?
+  price                Decimal?        @db.Decimal(12, 2)
+  available            Boolean         @default(false)
+  published            Boolean         @default(false)
+  popular              Boolean         @default(false)
+  preparationMinutes   Int?
+  archivedAt           DateTime?
+  categoryId           String
+  category             Category        @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  options              ProductOption[]
+  orderItems           OrderItem[]
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+
+  @@index([categoryId, published, available])
+  @@index([popular, published])
+}
+
+model ProductOption {
+  id          String    @id @default(cuid())
+  productId   String
+  product     Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  name        String
+  priceDelta  Decimal   @default(0) @db.Decimal(12, 2)
+  active      Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  orderOptions OrderItemOption[]
+
+  @@unique([productId, name])
+}
+
+model Customer {
+  id        String   @id @default(cuid())
+  name      String
+  phone     String   @unique
+  orders    Order[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Order {
+  id                   String               @id @default(cuid())
+  reference            String               @unique
+  trackingTokenHash    String               @unique
+  idempotencyKey       String               @unique
+  requestHash          String
+  customerId           String
+  customer             Customer             @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  type                 OrderType
+  status               OrderStatus          @default(PENDING)
+  paymentMethod        PaymentMethod
+  paymentStatus        PaymentStatus         @default(UNPAID)
+  currency             String
+  restaurantWhatsappPhone String
+  subtotal             Decimal               @db.Decimal(12, 2)
+  deliveryFee          Decimal               @default(0) @db.Decimal(12, 2)
+  total                Decimal               @db.Decimal(12, 2)
+  deliveryAddress      String?
+  deliveryZoneName     String?
+  instructions         String?
+  cancellationReason   String?
+  items                OrderItem[]
+  statusHistory        OrderStatusHistory[]
+  notifications        Notification[]
+  payments             Payment[]
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+
+  @@index([status, createdAt])
+  @@index([paymentStatus, createdAt])
+  @@index([customerId, createdAt])
+}
+
+model OrderItem {
+  id                 String              @id @default(cuid())
+  orderId            String
+  order              Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId          String?
+  product            Product?            @relation(fields: [productId], references: [id], onDelete: SetNull)
+  productName        String
+  unitPrice          Decimal             @db.Decimal(12, 2)
+  quantity           Int
+  lineTotal          Decimal             @db.Decimal(12, 2)
+  options            OrderItemOption[]
+
+  @@index([productId])
+}
+
+model OrderItemOption {
+  id               String        @id @default(cuid())
+  orderItemId      String
+  orderItem        OrderItem     @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  productOptionId  String?
+  productOption    ProductOption? @relation(fields: [productOptionId], references: [id], onDelete: SetNull)
+  name             String
+  priceDelta       Decimal       @db.Decimal(12, 2)
+}
+
+model OrderStatusHistory {
+  id         String      @id @default(cuid())
+  orderId    String
+  order      Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status     OrderStatus
+  note       String?
+  changedBy  String?
+  createdAt  DateTime    @default(now())
+
+  @@index([orderId, createdAt])
+}
+
+model Promotion {
+  id          String    @id @default(cuid())
+  title       String
+  description String
+  imageUrl    String?
+  startsAt    DateTime?
+  endsAt      DateTime?
+  active      Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([active, startsAt, endsAt])
+}
+
+model RestaurantSettings {
+  id                    String   @id @default("restaurant")
+  name                  String   @default("The Burger King")
+  address               String   @default("Avenue des Chutes, Lubumbashi, RDC")
+  phone                 String   @default("+243 855 783 726")
+  whatsappPhone         String   @default("+243 855 783 726")
+  plusCode              String   @default("8FRC+XH Lubumbashi")
+  latitude              Decimal  @default(11.6578520) @db.Decimal(10, 7)
+  longitude             Decimal  @default(27.4717640) @db.Decimal(10, 7)
+  currency              String   @default("USD")
+  pickupEnabled         Boolean  @default(true)
+  deliveryEnabled       Boolean  @default(true)
+  openingHours          Json?
+  updatedAt             DateTime @updatedAt
+}
+
+model DeliveryZone {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  fee       Decimal  @db.Decimal(12, 2)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Payment {
+  id                String        @id @default(cuid())
+  orderId           String
+  order             Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  provider          String
+  providerReference String?       @unique
+  amount            Decimal       @db.Decimal(12, 2)
+  currency          String
+  status            PaymentStatus @default(UNPAID)
+  confirmedAt       DateTime?
+  createdAt         DateTime      @default(now())
+
+  @@index([orderId, status])
+}
+
+model Notification {
+  id           String              @id @default(cuid())
+  orderId      String
+  order        Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  channel      NotificationChannel
+  status       NotificationStatus  @default(PENDING)
+  recipient    String?
+  providerId   String?
+  errorMessage String?
+  sentAt       DateTime?
+  createdAt    DateTime            @default(now())
+
+  @@index([orderId, channel, createdAt])
+  @@index([status, createdAt])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action    String
+  entity    String
+  entityId  String?
+  details   Json?
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([entity, entityId, createdAt])
+}
